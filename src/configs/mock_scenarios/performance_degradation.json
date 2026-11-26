@@ -1,0 +1,48 @@
+{
+  "name": "性能降级模拟",
+  "description": "模拟节点性能逐渐下降，观察负载均衡策略",
+  "type": "performance_degradation",
+  "simulation": {
+    "degradation_rate": 0.1,
+    "duration_seconds": 600,
+    "max_ticks": 120,
+    "recovery_rate": 0.05
+  },
+  "dataPatterns": {
+    "cpu_usage": {
+      "base": 0.6,
+      "increase_rate": 0.01,
+      "min": 0,
+      "max": 1
+    },
+    "memory_usage": {
+      "base": 0.5,
+      "increase_rate": 0.008,
+      "min": 0,
+      "max": 1
+    },
+    "response_time_ms": {
+      "base": 100,
+      "increase_rate": 10,
+      "min": 0
+    },
+    "throughput_mbps": {
+      "base": 100,
+      "decrease_rate": 2,
+      "min": 0
+    },
+    "connection_count": {
+      "base": 1000,
+      "random_range": [
+        800,
+        1200
+      ],
+      "min": 0
+    },
+    "error_count": {
+      "base": 5,
+      "increase_rate": 1,
+      "min": 0
+    }
+  }
+}

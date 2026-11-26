@@ -1,0 +1,64 @@
+{
+  "name": "节点故障模拟",
+  "description": "模拟指定节点故障，观察路由策略变化",
+  "type": "node_failure",
+  "simulation": {
+    "failure_type": "offline",
+    "severity": 0.8,
+    "duration_seconds": 300,
+    "max_ticks": 60,
+    "recovery_after": 180
+  },
+  "dataPatterns": {
+    "cpu_usage": {
+      "base": 0.95,
+      "random_range": [
+        0.9,
+        1.0
+      ],
+      "fluctuation": 0.02,
+      "min": 0,
+      "max": 1
+    },
+    "memory_usage": {
+      "base": 0.85,
+      "random_range": [
+        0.8,
+        0.95
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "queue_size": {
+      "base": 50000,
+      "growth_rate": 150,
+      "min": 0
+    },
+    "response_time_ms": {
+      "base": 5000,
+      "random_range": [
+        3000,
+        10000
+      ],
+      "min": 0
+    },
+    "success_rate": {
+      "base": 0.2,
+      "random_range": [
+        0.1,
+        0.3
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "error_rate": {
+      "base": 0.8,
+      "random_range": [
+        0.7,
+        0.9
+      ],
+      "min": 0,
+      "max": 1
+    }
+  }
+}

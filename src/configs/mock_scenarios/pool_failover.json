@@ -1,0 +1,51 @@
+{
+  "name": "Pool 故障转移测试",
+  "description": "模拟主 Pool 中 Source 故障，验证自动切换到备用 Pool",
+  "type": "pool_failover",
+  "simulation": {
+    "failover_delay_ms": 5000,
+    "health_check_failures": 3,
+    "drain_time_seconds": 30,
+    "duration_seconds": 300,
+    "max_ticks": 60
+  },
+  "dataPatterns": {
+    "primary_health": {
+      "base": 100,
+      "decrease_rate": 8,
+      "min": 0,
+      "max": 100
+    },
+    "backup_health": {
+      "base": 80,
+      "increase_rate": 4,
+      "min": 0,
+      "max": 100
+    },
+    "traffic_primary": {
+      "base": 100,
+      "decrease_rate": 6,
+      "min": 0,
+      "max": 100
+    },
+    "traffic_backup": {
+      "base": 0,
+      "increase_rate": 6,
+      "min": 0,
+      "max": 100
+    },
+    "latency_increase": {
+      "base": 200,
+      "random_range": [
+        100,
+        500
+      ],
+      "min": 0
+    },
+    "queue_accumulation": {
+      "base": 1000,
+      "growth_rate": 50,
+      "min": 0
+    }
+  }
+}
