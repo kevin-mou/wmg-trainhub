@@ -1,36 +1,86 @@
-# TrainHub Notebook 沙箱镜像（Linux / NVIDIA CUDA，示例）。
+# TrainHub Notebook 沙箱镜像（Linux / NVIDIA CUDA）。
 #
-# 使用前先安装 NVIDIA Container Toolkit，并确认：
-#   docker run --rm --gpus all nvidia/cuda:12.4.1-base-ubuntu22.04 nvidia-smi
+# 前提：节点已安装 NVIDIA Container Toolkit（`docker run --gpus all <image> nvidia-smi` 可用）。
 #
-# 构建：
-#   docker build -f deploy/sandbox/Dockerfile.cuda -t trainhub-sandbox:cuda .
+# 2026-12-11 起不再基于 pytorch/pytorch:2.4.1（CUDA 12.4）：Blackwell（sm_120，
+# 如 RTX PRO 6000）需要 CUDA 12.8+ 的 PyTorch。现改为 ubuntu 基础镜像 + PyPI 的
+# torch wheel（当前默认 wheel 为 CUDA 13 运行时并自带 nvidia-* 库，容器内无需完整
+# CUDA 工具链；宿主机驱动需支持对应 CUDA 版本）。镜像源可用构建参数覆盖。
 #
-# 启动 TrainHub 时设置 TRAINHUB_SANDBOX_GPUS=all 或 device=0。
-# 生产环境建议用 MIG 或按设备分配，避免一个 Notebook 占用全部 GPU。
+# 同时预装训练加速内核（版本口径与 deploy/install-trainer-kernels.sh 保持一致）：
+#   - flash-linear-attention / fla-core（纯 Python + Triton，运行时 JIT 编译）
+#   - causal-conv1d（CUDA 扩展，由宿主机预编译成 wheel 后在此安装，见下）
+# 训练容器以 --network none 运行、运行期不能联网装包，所以训练依赖必须全部烘进镜像。
+#
+# 镜像内**不安装任何 CUDA 工具链/驱动**：宿主机已有 CUDA 13 工具链（/usr/local/cuda-13.0），
+# 由 deploy/build-conv1d-wheel.sh 用 trainer-venv 的 torch 预编译 causal-conv1d wheel
+# （按 GPU 架构裁剪，产物落在 deploy/sandbox/wheels/），本文件只安装该 wheel。
+# 容器运行期由宿主机驱动经 NVIDIA Container Toolkit 提供 GPU，torch wheel 自带 CUDA 运行时库。
+#
+# 构建（在节点上，用 deploy/build-sandbox-image.sh cuda —— 它会先预编译 wheel 再 docker build；
+# SANDBOX_UID/GID 取 TrainHub 运行用户，保证挂载目录读写归属一致）。手动等价命令：
+#   SANDBOX_GPU_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader \
+#       | tr -d "." | sort -u | paste -sd, -) deploy/build-conv1d-wheel.sh
+#   docker build \
+#     --build-arg SANDBOX_UID=$(id -u trainhub) --build-arg SANDBOX_GID=$(id -g trainhub) \
+#     -t trainhub-sandbox:latest -f deploy/sandbox/Dockerfile.cuda .
+# 启动 TrainHub 时设置 TRAINHUB_SANDBOX_GPUS=all 或 device=0（生产环境建议用 MIG 或
+# 按设备分配，避免一个 Notebook 占用全部 GPU）。
 
-FROM pytorch/pytorch:2.4.1-cuda12.4-cudnn9-runtime
+FROM ubuntu:24.04
 
 ARG SANDBOX_UID=1000
 ARG SANDBOX_GID=1000
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG FLA_VERSION=0.6.0
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        python3 python3-pip python3-venv python3-dev python3-setuptools python3-wheel \
+        build-essential git ca-certificates wget \
+    && rm -rf /var/lib/apt/lists/*
+
 RUN groupadd -g "${SANDBOX_GID}" sandbox \
     && useradd --create-home --uid "${SANDBOX_UID}" --gid "${SANDBOX_GID}" sandbox
 
-RUN python -m pip install --no-cache-dir \
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+    --index-url "${PIP_INDEX_URL}" \
     "ipykernel>=6.25" \
+    "ipywidgets>=8" \
     "huggingface_hub>=0.23" \
     "filelock>=3.12"
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends build-essential git \
-    && rm -rf /var/lib/apt/lists/*
 COPY deploy/trainer-requirements.txt /tmp/trainer-requirements.txt
-RUN python -m pip install --no-cache-dir -r /tmp/trainer-requirements.txt
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+    --index-url "${PIP_INDEX_URL}" \
+    -r /tmp/trainer-requirements.txt
+
+# 加速内核之一：fla（Triton 算子，运行时 JIT）。--no-deps 避免顺带升级
+# transformers（与 install-trainer-kernels.sh 的口径一致），einops/ninja 单独装。
+RUN python3 -m pip install --no-cache-dir --break-system-packages \
+    --index-url "${PIP_INDEX_URL}" \
+    --no-deps "flash-linear-attention==${FLA_VERSION}" "fla-core==${FLA_VERSION}" \
+    && python3 -m pip install --no-cache-dir --break-system-packages \
+    --index-url "${PIP_INDEX_URL}" einops ninja
+
+# 加速内核之二：causal-conv1d（CUDA 扩展）。镜像内不带 CUDA 编译器 —— 宿主节点已有
+# CUDA 13 工具链，deploy/build-conv1d-wheel.sh 在构建镜像前用 trainer-venv 的 torch
+# 预编译出对应 Python 版本/GPU 架构的 wheel，这里只安装产物（导入校验兜住 ABI 不匹配：
+# wheel 是按 venv 里 torch 大版本编译的，若训练依赖升级了 torch，需删 wheel 重新预编译）。
+COPY deploy/sandbox/wheels/ /tmp/wheels/
+RUN set -eux; \
+    ls /tmp/wheels/causal_conv1d-*.whl >/dev/null 2>&1 || { \
+        echo "缺少 deploy/sandbox/wheels/causal_conv1d-*.whl：请用 deploy/build-sandbox-image.sh cuda 构建（会先在宿主预编译）" >&2; \
+        exit 1; \
+    }; \
+    python3 -m pip install --no-cache-dir --break-system-packages --no-deps \
+        /tmp/wheels/causal_conv1d-*.whl; \
+    rm -rf /tmp/wheels; \
+    python3 -c "import fla, fla.ops, causal_conv1d; print('trainer kernels ready')"
 
 USER sandbox
 WORKDIR /tmp

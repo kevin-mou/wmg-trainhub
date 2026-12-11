@@ -13,6 +13,11 @@ mkdir -p "$LOGDIR"
 exec >>"$LOGDIR/prepare.log" 2>&1
 trap 'rc=$?; [ "$rc" -eq 0 ] || echo "failed $(date -Is) $rc" >"$STATUS"' EXIT
 
+# 并发部署会重复拉起本脚本：文件锁保证同一时间只有一个实例在装。
+# venv 里的 pip 没有跨进程锁，两个实例同时装同一个 venv 会把环境写坏。
+exec 9>"$LOGDIR/prepare.lock"
+flock -n 9 || { echo "another prepare is running, skip $(date -Is)"; exit 0; }
+
 echo "prepare trainer env: $(date -Is)"
 [ -f "$REQ" ] || { echo "missing $REQ" >&2; exit 2; }
 echo "running $(date -Is)" >"$STATUS"
