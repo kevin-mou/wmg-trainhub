@@ -68,7 +68,9 @@ def notebook_public(row: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def run_public(row: dict[str, Any], *, has_logs: bool | None = None) -> dict[str, Any]:
+def run_public(
+    row: dict[str, Any], *, has_logs: bool | None = None, rerunnable: bool | None = None
+) -> dict[str, Any]:
     parameters: dict[str, Any] = {}
     if row.get("parameters"):
         try:
@@ -117,6 +119,8 @@ def run_public(row: dict[str, Any], *, has_logs: bool | None = None) -> dict[str
     }
     if has_logs is not None:
         data["hasLogs"] = has_logs
+    if rerunnable is not None:
+        data["rerunnable"] = bool(rerunnable)
     return data
 
 

@@ -43,6 +43,12 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _CELL_OUTPUT_LIMIT = 20_000
 _MESSAGE_LIMIT = 1000
 
+# 训练脚本在训练过程中逐轮落盘的最佳检查点（完整模型包 + best_checkpoint.json），
+# 训练被超时/中断杀掉时由它兜底生成结果清单。
+CHECKPOINT_DIR_NAME = "best-checkpoint"
+CHECKPOINT_INFO_NAME = "best_checkpoint.json"
+RESULT_MANIFEST_NAME = "trainhub_result.json"
+
 
 def _strip_ansi(text: str) -> str:
     return _ANSI_RE.sub("", text)
@@ -218,6 +224,84 @@ def _format_local_time(value: str | None) -> str:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed.astimezone().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _read_json_object(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _run_parameters(run: dict[str, Any]) -> dict[str, Any]:
+    raw = run.get("parameters") or "{}"
+    if isinstance(raw, dict):
+        return raw
+    try:
+        payload = json.loads(str(raw))
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _write_checkpoint_fallback(
+    output_dir: Path, run: dict[str, Any], message: str | None
+) -> dict[str, Any] | None:
+    """训练异常结束时，从已落盘的 best-checkpoint 生成可导入的结果清单。
+
+    训练脚本每轮验证刷新最佳时把完整检查点写到 ``output/best-checkpoint/``
+    （含 ``best_checkpoint.json`` 元数据）。超时/异常被杀时打包步骤不会执行，
+    这里按与正常打包相同的清单口径补写 ``trainhub_result.json``（``partial: true``），
+    使 output 产物可被控制面导入登记。返回写入的清单；不满足条件返回 None。
+    """
+    checkpoint = output_dir / CHECKPOINT_DIR_NAME
+    if not (checkpoint / "model.safetensors").is_file():
+        return None
+    if not (checkpoint / "rl_agent_config.json").is_file():
+        return None
+    if (output_dir / RESULT_MANIFEST_NAME).is_file():
+        # 正常打包已写出清单（或上次兜底已写过），不覆盖。
+        return None
+    info = _read_json_object(checkpoint / CHECKPOINT_INFO_NAME)
+    params = _run_parameters(run)
+    model_name = str(info.get("modelName") or params.get("modelName") or "").strip()
+    base_model = str(info.get("baseModel") or run.get("base_model") or "").strip()
+    if not model_name or not base_model:
+        logger.warning("best-checkpoint 缺少 modelName/baseModel，跳过兜底清单")
+        return None
+    dataset = info.get("dataset") if isinstance(info.get("dataset"), dict) else {}
+    dataset_name = str(dataset.get("name") or run.get("dataset_name") or "").strip() or None
+    reason = (message or "").strip() or None
+    epoch = info.get("epoch")
+    family = str(info.get("family") or params.get("family") or "").strip() or None
+    manifest = {
+        "modelName": model_name,
+        "baseModel": base_model,
+        "adapterPath": CHECKPOINT_DIR_NAME,
+        "packagePath": CHECKPOINT_DIR_NAME,
+        "family": family,
+        "dataset": {"name": dataset_name, "version": None},
+        "metrics": info.get("metrics") if isinstance(info.get("metrics"), dict) else {},
+        "backend": str(info.get("backend") or "cuda"),
+        "partial": True,
+        "fallback": {
+            "source": CHECKPOINT_DIR_NAME,
+            "epoch": epoch,
+            "reason": reason,
+            "writtenAt": info.get("writtenAt"),
+        },
+        "notes": (
+            f"训练未正常结束（{reason or '未知原因'}）；从 epoch {epoch} 的最佳检查点导出"
+            "（训练过程中逐轮落盘，非完整训练产物）"
+        ),
+        "trainedAt": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+    target = output_dir / RESULT_MANIFEST_NAME
+    temp = output_dir / f".{RESULT_MANIFEST_NAME}.tmp"
+    temp.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temp, target)
+    return manifest
 
 
 class RunExecutor:
@@ -595,6 +679,17 @@ class RunExecutor:
                 writer.line(f"训练失败：{message}")
         finally:
             await self._shutdown_client(client)
+            if status != "succeeded":
+                try:
+                    fallback = _write_checkpoint_fallback(output_dir, run, message)
+                    if fallback is not None:
+                        writer.line(
+                            "训练未正常结束：已从 best-checkpoint 生成结果清单"
+                            f"（epoch {fallback.get('fallback', {}).get('epoch')}，"
+                            f"partial=true），产物可导入登记"
+                        )
+                except Exception:  # 兜底失败不能影响正常收尾
+                    logger.warning("生成 best-checkpoint 兜底结果清单失败", exc_info=True)
             if nb is not None and nbformat is not None:
                 try:
                     nbformat.write(nb, str(output_dir / "executed_notebook.ipynb"))

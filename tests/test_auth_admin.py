@@ -9,6 +9,12 @@ async def test_healthz_is_public(client):
     assert response.json()["status"] == "ok"
 
 
+async def test_health_alias_is_public(client):
+    response = await client.get("/health")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ok"
+
+
 async def test_api_requires_token(client):
     response = await client.get("/api/overview")
     assert response.status_code == 401

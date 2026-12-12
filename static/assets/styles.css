@@ -2037,6 +2037,21 @@ button {
   padding: 22px 12px;
 }
 
+.row-tail {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.row-rerun {
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.row-rerun svg {
+  width: 15px;
+  height: 15px;
+}
+
 .row-chevron {
   color: var(--ink-3);
   opacity: 0.6;

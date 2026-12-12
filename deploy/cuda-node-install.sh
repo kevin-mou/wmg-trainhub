@@ -59,4 +59,4 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now trainhub.service
 sudo systemctl --no-pager --lines=5 status trainhub.service || true
 
-echo "完成：http://127.0.0.1:7470/api/health"
+echo "完成：http://127.0.0.1:7470/healthz"

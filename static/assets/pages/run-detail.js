@@ -183,13 +183,44 @@ export async function renderRunDetail(root, ctx) {
   function renderActions() {
     if (!run) return;
     const active = run.status === "queued" || run.status === "running";
+    const canRerun =
+      typeof run.rerunnable === "boolean"
+        ? run.rerunnable
+        : (run.status === "failed" || run.status === "cancelled") &&
+          (run.origin || "customer") === "customer" &&
+          Boolean(run.notebookId);
     refs.actions.innerHTML = active
       ? `<button type="button" class="btn btn-danger btn-sm" data-act="cancel">${icons.stop}${escapeHtml(
           t("runDetail.cancel")
         )}</button>`
-      : `<button type="button" class="btn btn-danger btn-sm" data-act="delete">${icons.trash}${escapeHtml(
+      : `${
+          canRerun
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-act="rerun">${icons.refresh}${escapeHtml(
+                t("runDetail.rerun")
+              )}</button>`
+            : ""
+        }<button type="button" class="btn btn-danger btn-sm" data-act="delete">${icons.trash}${escapeHtml(
           t("runDetail.delete")
         )}</button>`;
+
+    refs.actions.querySelector('[data-act="rerun"]')?.addEventListener("click", async () => {
+      const okRerun = await confirmDialog({
+        title: t("runDetail.rerunTitle"),
+        message:
+          run.origin === "platform"
+            ? t("runDetail.rerunTextPlatform", { name: run.name })
+            : t("runDetail.rerunText", { name: run.name }),
+        confirmText: t("runDetail.rerunOk"),
+      });
+      if (!okRerun) return;
+      try {
+        const rerun = await http.post(`/api/runs/${runId}/rerun`);
+        toast(t("toast.runRerun"), "success");
+        ctx.navigate(`/runs/${rerun.id}`);
+      } catch (error) {
+        toast(error.message, "error");
+      }
+    });
 
     refs.actions.querySelector('[data-act="cancel"]')?.addEventListener("click", async () => {
       const okCancel = await confirmDialog({

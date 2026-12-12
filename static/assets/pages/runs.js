@@ -1,6 +1,7 @@
 import { http } from "../api.js";
 import { t } from "../i18n.js";
 import {
+  confirmDialog,
   debounce,
   escapeHtml,
   formatDuration,
@@ -163,7 +164,18 @@ export async function renderRuns(root, ctx) {
               <td class="mono">${escapeHtml(run.kernel || "—")}</td>
               <td class="mono">${formatDuration(run.durationSeconds)}</td>
               <td class="muted nowrap">${formatTime(run.createdAt)}</td>
-              <td><span class="row-chevron">${icons.chevronRight}</span></td>
+              <td class="row-tail">
+                ${
+                  run.rerunnable
+                    ? `<button type="button" class="icon-btn row-rerun" data-rerun="${escapeHtml(
+                        run.id
+                      )}" title="${escapeHtml(t("runDetail.rerun"))}" aria-label="${escapeHtml(
+                        t("runDetail.rerun")
+                      )}">${icons.refresh}</button>`
+                    : ""
+                }
+                <span class="row-chevron">${icons.chevronRight}</span>
+              </td>
             </tr>`
           )
           .join("")}
@@ -172,6 +184,32 @@ export async function renderRuns(root, ctx) {
 
     tableHost.querySelectorAll("[data-run]").forEach((row) => {
       row.addEventListener("click", () => ctx.navigate(`/runs/${row.dataset.run}`));
+    });
+
+    tableHost.querySelectorAll("[data-rerun]").forEach((button) => {
+      button.addEventListener("click", async (event) => {
+        event.stopPropagation();
+        const run = items.find((item) => item.id === button.dataset.rerun);
+        if (!run) return;
+        const okRerun = await confirmDialog({
+          title: t("runDetail.rerunTitle"),
+          message:
+            run.origin === "platform"
+              ? t("runDetail.rerunTextPlatform", { name: run.name })
+              : t("runDetail.rerunText", { name: run.name }),
+          confirmText: t("runDetail.rerunOk"),
+        });
+        if (!okRerun) return;
+        button.disabled = true;
+        try {
+          const rerun = await http.post(`/api/runs/${run.id}/rerun`);
+          toast(t("toast.runRerun"), "success");
+          ctx.navigate(`/runs/${rerun.id}`);
+        } catch (error) {
+          button.disabled = false;
+          toast(error.message, "error");
+        }
+      });
     });
   }
 

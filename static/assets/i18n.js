@@ -378,6 +378,13 @@ const dictionaries = {
       cancelText: "确定取消「{name}」？正在执行的单元格会被终止。",
       cancelOk: "取消训练",
       keepRunning: "继续等待",
+      rerun: "重新运行",
+      rerunTitle: "重新运行任务",
+      rerunText:
+        "将使用原任务的参数、数据集、内核和超时重新提交「{name}」；Notebook 使用当前版本。是否继续？",
+      rerunTextPlatform:
+        "将使用原任务的参数、内核和超时，以及执行时保存的 Notebook 快照重新提交「{name}」。是否继续？",
+      rerunOk: "重新运行",
       delete: "删除任务",
       deleteTitle: "删除训练任务",
       deleteText: "确定删除「{name}」？日志与产物会一并删除，且无法恢复。",
@@ -492,6 +499,7 @@ const dictionaries = {
       imported: "导入成功",
       deleted: "已删除",
       runCreated: "训练任务已提交",
+      runRerun: "训练任务已重新提交",
       runCancelled: "已请求取消训练",
       downloadStarted: "开始下载",
       copied: "已复制到剪贴板",
@@ -900,6 +908,13 @@ const dictionaries = {
       cancelText: "Cancel “{name}”? The executing cell will be terminated.",
       cancelOk: "Cancel run",
       keepRunning: "Keep waiting",
+      rerun: "Run again",
+      rerunTitle: "Run task again",
+      rerunText:
+        "Resubmit “{name}” with the same parameters, dataset, kernel and timeout; the notebook's current version will be used. Continue?",
+      rerunTextPlatform:
+        "Resubmit “{name}” with the same parameters, kernel and timeout, using the notebook snapshot saved during the original execution. Continue?",
+      rerunOk: "Run again",
       delete: "Delete run",
       deleteTitle: "Delete run",
       deleteText: "Delete “{name}”? Its logs and artifacts are removed permanently.",
@@ -1017,6 +1032,7 @@ const dictionaries = {
       imported: "Imported",
       deleted: "Deleted",
       runCreated: "Run submitted",
+      runRerun: "Run resubmitted",
       runCancelled: "Cancellation requested",
       downloadStarted: "Download started",
       copied: "Copied to clipboard",

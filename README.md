@@ -256,7 +256,7 @@ PYTHONPATH=src .venv/bin/python -m trainhub.cli serve --host 127.0.0.1 --port 74
 - **任务信息**：状态、内核、数据集（含共享来源）、时间、耗时、退出码、超时设置。
 - **参数**：提交时的 JSON 参数。
 - **产物**：`OUTPUT_DIR` 下的文件列表、单文件下载与 ZIP 打包下载。
-- **操作**：排队/执行中可取消；已结束可删除（日志与产物一并删除，不可恢复）。
+- **操作**：排队/执行中可取消；失败或取消的任务可「重新运行」（客户任务复制原参数、数据集、内核与超时并使用 Notebook 当前版本；平台推送的单个 Notebook 任务使用执行时保存的 Notebook 快照，带数据集/资产包的平台任务需回控制面重新派发）；已结束可删除（日志与产物一并删除，不可恢复）。
 
 #### 数据集共享
 
@@ -842,6 +842,7 @@ $TRAINHUB_DATA_DIR/
 | POST | `/api/runs` | `{notebookId, datasetId?, name?, kernel?, parameters?, timeoutSeconds?}` |
 | GET | `/api/runs/{id}` | 详情（含产物清单、日志字节数与执行环境快照） |
 | POST | `/api/runs/{id}/cancel` | 取消排队中 / 执行中的任务 |
+| POST | `/api/runs/{id}/rerun` | 重新运行失败或取消的任务（客户任务复制输入；平台单 Notebook 任务用执行快照） |
 | GET | `/api/runs/{id}/logs?offset=&limit=&tail=` | 增量日志（`tail=true` 取末尾片段） |
 | GET | `/api/runs/{id}/metrics?maxPoints=` | 可选的训练指标系列（`metrics.jsonl`） |
 | GET | `/api/runs/{id}/logs/download` | 下载完整日志 |
